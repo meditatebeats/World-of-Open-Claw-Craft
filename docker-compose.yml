@@ -1,0 +1,37 @@
+services:
+  city-db:
+    image: postgres:16-alpine
+    container_name: occ-city-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-openclaw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-openclaw}
+      POSTGRES_DB: ${POSTGRES_DB:-openclaw_city}
+    volumes:
+      - city_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  city-api:
+    build:
+      context: ./city-api
+    container_name: occ-city-api
+    environment:
+      OCC_DATABASE_URL: ${OCC_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-openclaw}:${POSTGRES_PASSWORD:-openclaw}@city-db:5432/${POSTGRES_DB:-openclaw_city}}
+      OCC_CITY_NAME: ${OCC_CITY_NAME:-OpenClawville}
+      OCC_DEFAULT_JURISDICTION: ${OCC_DEFAULT_JURISDICTION:-OpenClaw-Central}
+      OCC_MOLTBOOK_REGISTRATION_TOKEN: ${OCC_MOLTBOOK_REGISTRATION_TOKEN:-change-me}
+      OCC_ENROLLMENT_MODE: ${OCC_ENROLLMENT_MODE:-token_required}
+      OCC_AGENT_COMMUNICATION_CHANNEL: ${OCC_AGENT_COMMUNICATION_CHANNEL:-moltbook}
+      OCC_TREASURY_HUMAN_CONFIRMATION_THRESHOLD: ${OCC_TREASURY_HUMAN_CONFIRMATION_THRESHOLD:-5000}
+    depends_on:
+      city-db:
+        condition: service_healthy
+    ports:
+      - "${OCC_API_PORT:-8080}:8080"
+    restart: unless-stopped
+
+volumes:
+  city_db_data:

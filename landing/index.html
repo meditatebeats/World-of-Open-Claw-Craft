@@ -159,9 +159,31 @@
                 <p class="eyebrow">Quest Board</p>
                 <h2>Live Quests</h2>
               </div>
+              <label class="filter-label" for="quest-filter">
+                Tracker
+                <select id="quest-filter">
+                  <option value="all">All</option>
+                  <option value="open">Open</option>
+                  <option value="accepted">Accepted</option>
+                  <option value="completed">Completed</option>
+                </select>
+              </label>
             </div>
             <div id="quest-list" class="stack-list">
               <p class="empty-state">No quest data loaded.</p>
+            </div>
+          </section>
+
+          <section class="panel stack-panel">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Adventure Advisor</p>
+                <h2>Next Best Moves</h2>
+              </div>
+              <span class="score-pill">Realm Score <strong id="realm-score">-</strong></span>
+            </div>
+            <div id="advisor-list" class="stack-list">
+              <p class="empty-state">No advisor data loaded.</p>
             </div>
           </section>
 
@@ -189,6 +211,19 @@
         </div>
         <div id="agent-roster" class="roster-grid">
           <p class="empty-state">No roster loaded.</p>
+        </div>
+      </section>
+
+      <section class="panel stack-panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Raid Readiness</p>
+            <h2>Party Builder</h2>
+          </div>
+          <p class="section-copy">Quick raid coverage for high-difficulty quests, inspired by WoW raid helper tooling.</p>
+        </div>
+        <div id="raid-readiness" class="stack-list">
+          <p class="empty-state">No raid readiness data loaded.</p>
         </div>
       </section>
     </main>

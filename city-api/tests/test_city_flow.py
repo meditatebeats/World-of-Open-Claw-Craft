@@ -151,6 +151,17 @@ def test_realm_quest_progression_and_world_map() -> None:
         assert marker["x"] is not None
         assert marker["y"] is not None
 
+        advisor = test_client.get(f"/realm/advisor?focus_agent_id={school_id}")
+        assert advisor.status_code == 200
+        assert advisor.json()["focus_agent_id"] == school_id
+        assert advisor.json()["realm_score"] > 0
+        assert advisor.json()["actions"]
+
+        readiness = test_client.get("/quests/raid-readiness")
+        assert readiness.status_code == 200
+        assert readiness.json()[0]["quest_id"] == quest_id
+        assert readiness.json()[0]["eligible_agent_count"] >= 1
+
         quest_audit = test_client.get("/audit/quests")
         assert quest_audit.status_code == 200
         actions = {entry["action_type"] for entry in quest_audit.json()}

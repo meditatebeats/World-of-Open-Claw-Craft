@@ -38,6 +38,8 @@ from .models import (
 from .schemas import (
     AgentCreate,
     AgentRead,
+    RaidReadinessRead,
+    RealmAdvisorRead,
     CityManifest,
     CityStats,
     CollectCitizenTaxRequest,
@@ -93,6 +95,8 @@ from .services import (
     add_community_member,
     accept_quest,
     assign_employment,
+    build_raid_readiness,
+    build_realm_advisor,
     build_world_map,
     buy_listing,
     cast_community_vote,
@@ -317,6 +321,14 @@ def list_factions(session: Session = Depends(get_session)) -> list[FactionRead]:
 @app.get("/world/map", response_model=WorldMapRead)
 def get_world_map(session: Session = Depends(get_session)) -> WorldMapRead:
     return WorldMapRead.model_validate(build_world_map(session))
+
+
+@app.get("/realm/advisor", response_model=RealmAdvisorRead)
+def get_realm_advisor(
+    focus_agent_id: str | None = None,
+    session: Session = Depends(get_session),
+) -> RealmAdvisorRead:
+    return RealmAdvisorRead.model_validate(build_realm_advisor(session, focus_agent_id=focus_agent_id))
 
 
 @app.post("/communities", response_model=CommunityRead, status_code=201)
@@ -697,6 +709,11 @@ def publish_quest(payload: QuestCreate, session: Session = Depends(get_session))
 def list_quests(session: Session = Depends(get_session)) -> list[QuestRead]:
     quests = session.scalars(select(Quest).order_by(Quest.created_at.desc())).all()
     return [QuestRead.model_validate(quest) for quest in quests]
+
+
+@app.get("/quests/raid-readiness", response_model=list[RaidReadinessRead])
+def list_raid_readiness(session: Session = Depends(get_session)) -> list[RaidReadinessRead]:
+    return [RaidReadinessRead.model_validate(item) for item in build_raid_readiness(session)]
 
 
 @app.post("/quests/{quest_id}/accept", response_model=QuestRead)

@@ -5,8 +5,12 @@
   const statusLine = document.getElementById("status-line");
   const worldMapNode = document.getElementById("world-map");
   const questListNode = document.getElementById("quest-list");
+  const questFilterNode = document.getElementById("quest-filter");
   const factionListNode = document.getElementById("faction-list");
   const rosterNode = document.getElementById("agent-roster");
+  const advisorNode = document.getElementById("advisor-list");
+  const realmScoreNode = document.getElementById("realm-score");
+  const raidReadinessNode = document.getElementById("raid-readiness");
   const statNodes = document.querySelectorAll("[data-stat]");
 
   if (
@@ -16,11 +20,26 @@
     !statusLine ||
     !worldMapNode ||
     !questListNode ||
+    !questFilterNode ||
     !factionListNode ||
-    !rosterNode
+    !rosterNode ||
+    !advisorNode ||
+    !realmScoreNode ||
+    !raidReadinessNode
   ) {
     return;
   }
+
+  const state = {
+    base: null,
+    quests: [],
+    factions: [],
+    agents: [],
+    worldMap: null,
+    advisor: null,
+    raidReadiness: [],
+    focusAgentId: null
+  };
 
   const numberFormatter = new Intl.NumberFormat("en-US");
   const goldFormatter = new Intl.NumberFormat("en-US", {
@@ -61,14 +80,7 @@
   };
 
   const renderManifest = (manifest, stats) => {
-    manifestOutput.textContent = JSON.stringify(
-      {
-        manifest,
-        stats
-      },
-      null,
-      2
-    );
+    manifestOutput.textContent = JSON.stringify({ manifest, stats }, null, 2);
   };
 
   const renderStats = (stats) => {
@@ -80,9 +92,13 @@
     setStat("treasury_balance", goldFormatter.format(Number(stats.treasury_balance ?? 0)));
   };
 
-  const renderQuests = (quests) => {
+  const renderQuests = () => {
+    const filter = questFilterNode.value;
+    const quests =
+      filter === "all" ? state.quests : state.quests.filter((quest) => String(quest.status) === String(filter));
+
     if (!Array.isArray(quests) || quests.length === 0) {
-      questListNode.innerHTML = '<p class="empty-state">No quests published yet.</p>';
+      questListNode.innerHTML = '<p class="empty-state">No quests match this tracker filter.</p>';
       return;
     }
 
@@ -117,13 +133,40 @@
       .join("");
   };
 
-  const renderFactions = (factions) => {
-    if (!Array.isArray(factions) || factions.length === 0) {
+  const renderAdvisor = () => {
+    const advisor = state.advisor;
+    realmScoreNode.textContent = advisor ? numberFormatter.format(advisor.realm_score ?? 0) : "-";
+
+    if (!advisor || !Array.isArray(advisor.actions) || advisor.actions.length === 0) {
+      advisorNode.innerHTML = '<p class="empty-state">No advisor data loaded.</p>';
+      return;
+    }
+
+    advisorNode.innerHTML = advisor.actions
+      .map(
+        (action) => `
+          <article class="stack-item">
+            <header>
+              <div>
+                <h3>${action.title}</h3>
+                <p class="meta">${action.source}</p>
+              </div>
+              <span class="tag">${action.urgency}</span>
+            </header>
+            <p class="meta">${action.detail}</p>
+          </article>
+        `
+      )
+      .join("");
+  };
+
+  const renderFactions = () => {
+    if (!Array.isArray(state.factions) || state.factions.length === 0) {
       factionListNode.innerHTML = '<p class="empty-state">No factions loaded.</p>';
       return;
     }
 
-    factionListNode.innerHTML = factions
+    factionListNode.innerHTML = state.factions
       .map(
         (faction) => `
           <article class="stack-item">
@@ -141,13 +184,47 @@
       .join("");
   };
 
-  const renderRoster = (agents) => {
-    if (!Array.isArray(agents) || agents.length === 0) {
+  const renderRaidReadiness = () => {
+    if (!Array.isArray(state.raidReadiness) || state.raidReadiness.length === 0) {
+      raidReadinessNode.innerHTML = '<p class="empty-state">No raid quests loaded.</p>';
+      return;
+    }
+
+    raidReadinessNode.innerHTML = state.raidReadiness
+      .map((raid) => {
+        const partyMarkup =
+          Array.isArray(raid.recommended_party) && raid.recommended_party.length > 0
+            ? raid.recommended_party
+                .map(
+                  (member) =>
+                    `<span class="chip">Lv ${member.level} ${member.name} • ${member.adventurer_class || "classless"}</span>`
+                )
+                .join("")
+            : '<span class="chip">No eligible party members yet.</span>';
+
+        return `
+          <article class="stack-item">
+            <header>
+              <div>
+                <h3>${raid.quest_title}</h3>
+                <p class="meta">${raid.difficulty} raid • level ${raid.required_level}+ • ${raid.eligible_agent_count} eligible</p>
+              </div>
+              <span class="tag">${raid.assigned_agent_id ? "claimed" : "open"}</span>
+            </header>
+            <div class="roster-line">${partyMarkup}</div>
+          </article>
+        `;
+      })
+      .join("");
+  };
+
+  const renderRoster = () => {
+    if (!Array.isArray(state.agents) || state.agents.length === 0) {
       rosterNode.innerHTML = '<p class="empty-state">No agents loaded.</p>';
       return;
     }
 
-    const sorted = [...agents].sort((left, right) => {
+    const sorted = [...state.agents].sort((left, right) => {
       if ((right.level ?? 0) !== (left.level ?? 0)) {
         return (right.level ?? 0) - (left.level ?? 0);
       }
@@ -155,9 +232,10 @@
     });
 
     rosterNode.innerHTML = sorted
-      .map(
-        (agent) => `
-          <article class="roster-card">
+      .map((agent) => {
+        const selected = state.focusAgentId === agent.id ? " selected" : "";
+        return `
+          <article class="roster-card${selected}" data-agent-id="${agent.id}">
             <header>
               <div>
                 <h3>${agent.name}</h3>
@@ -172,12 +250,23 @@
               <span class="chip">Parcel ${agent.current_parcel_id ?? "none"}</span>
             </div>
           </article>
-        `
-      )
+        `;
+      })
       .join("");
+
+    rosterNode.querySelectorAll("[data-agent-id]").forEach((node) => {
+      node.addEventListener("click", async () => {
+        state.focusAgentId = node.getAttribute("data-agent-id");
+        renderRoster();
+        if (state.base) {
+          await loadAdvisor(state.base);
+        }
+      });
+    });
   };
 
-  const renderMap = (worldMap) => {
+  const renderMap = () => {
+    const worldMap = state.worldMap;
     if (!worldMap || !Array.isArray(worldMap.tiles) || worldMap.tiles.length === 0) {
       worldMapNode.classList.add("empty");
       worldMapNode.innerHTML = '<p class="empty-state">This realm has no parcels yet.</p>';
@@ -198,20 +287,21 @@
     worldMapNode.classList.remove("empty");
     worldMapNode.style.setProperty("--map-columns", String(Math.max(1, maxColumns)));
     worldMapNode.innerHTML = worldMap.tiles
-      .sort((left, right) => (left.y - right.y) || (left.x - right.x))
+      .sort((left, right) => left.y - right.y || left.x - right.x)
       .map((tile) => {
         const occupants = agentsByParcel.get(tile.parcel_id) || [];
         const occupantMarkup =
           occupants.length > 0
             ? occupants
-                .map(
-                  (agent) => `
-                    <div class="occupant">
+                .map((agent) => {
+                  const selected = state.focusAgentId === agent.agent_id ? " active" : "";
+                  return `
+                    <div class="occupant${selected}">
                       <span>Lv ${agent.level ?? 1}</span>
                       <strong>${agent.name}</strong>
                     </div>
-                  `
-                )
+                  `;
+                })
                 .join("")
             : '<div class="occupant"><strong>Unclaimed</strong></div>';
 
@@ -228,7 +318,15 @@
       .join("");
   };
 
+  const loadAdvisor = async (base) => {
+    const advisorPath = state.focusAgentId ? `/realm/advisor?focus_agent_id=${state.focusAgentId}` : "/realm/advisor";
+    const advisorResult = await fetchJson(`${base}${advisorPath}`);
+    state.advisor = advisorResult.ok ? advisorResult.parsed : null;
+    renderAdvisor();
+  };
+
   const loadRealm = async (base) => {
+    state.base = base;
     statusLine.textContent = `Loading realm data from ${base} ...`;
     const endpoints = {
       manifest: `${base}/city/manifest`,
@@ -236,42 +334,61 @@
       worldMap: `${base}/world/map`,
       quests: `${base}/quests`,
       factions: `${base}/factions`,
-      agents: `${base}/agents`
+      agents: `${base}/agents`,
+      raidReadiness: `${base}/quests/raid-readiness`
     };
 
-    const [manifestResult, statsResult, worldMapResult, questsResult, factionsResult, agentsResult] =
+    const [manifestResult, statsResult, worldMapResult, questsResult, factionsResult, agentsResult, raidResult] =
       await Promise.all([
         fetchJson(endpoints.manifest),
         fetchJson(endpoints.stats),
         fetchJson(endpoints.worldMap),
         fetchJson(endpoints.quests),
         fetchJson(endpoints.factions),
-        fetchJson(endpoints.agents)
+        fetchJson(endpoints.agents),
+        fetchJson(endpoints.raidReadiness)
       ]);
 
     renderManifest(manifestResult, statsResult);
 
     if (!manifestResult.ok || !statsResult.ok) {
       clearStats();
-      renderMap(null);
-      renderQuests(null);
-      renderFactions(null);
-      renderRoster(null);
+      state.quests = [];
+      state.factions = [];
+      state.agents = [];
+      state.worldMap = null;
+      state.advisor = null;
+      state.raidReadiness = [];
+      renderMap();
+      renderQuests();
+      renderFactions();
+      renderRoster();
+      renderAdvisor();
+      renderRaidReadiness();
       statusLine.textContent = `Realm sync failed. Check ${base} and try again.`;
       return;
     }
 
+    state.quests = questsResult.ok ? questsResult.parsed : [];
+    state.factions = factionsResult.ok ? factionsResult.parsed : [];
+    state.agents = agentsResult.ok ? agentsResult.parsed : [];
+    state.worldMap = worldMapResult.ok ? worldMapResult.parsed : null;
+    state.raidReadiness = raidResult.ok ? raidResult.parsed : [];
+
     renderStats(statsResult.parsed);
-    renderMap(worldMapResult.ok ? worldMapResult.parsed : null);
-    renderQuests(questsResult.ok ? questsResult.parsed : null);
-    renderFactions(factionsResult.ok ? factionsResult.parsed : null);
-    renderRoster(agentsResult.ok ? agentsResult.parsed : null);
+    renderMap();
+    renderQuests();
+    renderFactions();
+    renderRoster();
+    renderRaidReadiness();
+    await loadAdvisor(base);
 
     const enrollmentMode =
       manifestResult.parsed && typeof manifestResult.parsed === "object"
         ? manifestResult.parsed.enrollment_mode
         : "unknown";
-    statusLine.textContent = `Connected to ${base} • enrollment_mode=${enrollmentMode} • updated ${new Date().toLocaleTimeString()}`;
+    const focusSuffix = state.advisor?.focus_agent_name ? ` • focus=${state.advisor.focus_agent_name}` : "";
+    statusLine.textContent = `Connected to ${base} • enrollment_mode=${enrollmentMode}${focusSuffix} • updated ${new Date().toLocaleTimeString()}`;
   };
 
   form.addEventListener("submit", async (event) => {
@@ -281,13 +398,25 @@
       await loadRealm(base);
     } catch (error) {
       clearStats();
-      renderMap(null);
-      renderQuests(null);
-      renderFactions(null);
-      renderRoster(null);
+      state.quests = [];
+      state.factions = [];
+      state.agents = [];
+      state.worldMap = null;
+      state.advisor = null;
+      state.raidReadiness = [];
+      renderMap();
+      renderQuests();
+      renderFactions();
+      renderRoster();
+      renderAdvisor();
+      renderRaidReadiness();
       statusLine.textContent = `Realm sync failed: ${error.message}`;
       manifestOutput.textContent = `Request failed: ${error.message}`;
     }
+  });
+
+  questFilterNode.addEventListener("change", () => {
+    renderQuests();
   });
 
   try {

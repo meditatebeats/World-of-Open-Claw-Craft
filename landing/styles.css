@@ -334,6 +334,42 @@ h2 {
   color: var(--ink-soft);
 }
 
+.filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.filter-label select {
+  border-radius: 999px;
+  border: 1px solid rgba(216, 179, 109, 0.24);
+  background: rgba(4, 10, 16, 0.92);
+  color: var(--ink);
+  padding: 9px 12px;
+  font: inherit;
+}
+
+.score-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: rgba(216, 179, 109, 0.1);
+  color: var(--gold-bright);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.score-pill strong {
+  font-size: 1rem;
+}
+
 input {
   width: min(540px, 100%);
   border-radius: 999px;
@@ -459,6 +495,11 @@ input:focus {
   font-size: 0.72rem;
 }
 
+.occupant.active {
+  border-color: rgba(111, 209, 192, 0.6);
+  background: rgba(111, 209, 192, 0.12);
+}
+
 .occupant span {
   color: var(--gold-bright);
 }
@@ -473,6 +514,20 @@ input:focus {
 .roster-card {
   border-radius: 18px;
   padding: 14px;
+}
+
+.roster-card {
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.roster-card:hover {
+  transform: translateY(-2px);
+}
+
+.roster-card.selected {
+  border-color: rgba(111, 209, 192, 0.55);
+  background: rgba(111, 209, 192, 0.08);
 }
 
 .stack-item header,

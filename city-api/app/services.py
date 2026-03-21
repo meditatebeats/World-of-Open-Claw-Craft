@@ -1645,6 +1645,191 @@ def build_world_map(session: Session) -> dict[str, object]:
     }
 
 
+def build_raid_readiness(session: Session) -> list[dict[str, object]]:
+    raid_quests = session.scalars(
+        select(Quest)
+        .where(Quest.quest_type.in_([QuestType.raid, QuestType.world_event]))
+        .order_by(Quest.created_at.desc())
+    ).all()
+    agents = session.scalars(select(Agent).order_by(Agent.created_at.asc())).all()
+
+    readiness: list[dict[str, object]] = []
+    for quest in raid_quests:
+        eligible = [
+            agent
+            for agent in agents
+            if agent.passport
+            and agent.citizenship_status == CitizenshipStatus.citizen
+            and agent.passport.level >= quest.required_level
+        ]
+        eligible.sort(
+            key=lambda item: (
+                item.passport.level if item.passport else 0,
+                item.passport.experience_points if item.passport else 0,
+            ),
+            reverse=True,
+        )
+        readiness.append(
+            {
+                "quest_id": quest.id,
+                "quest_title": quest.title,
+                "required_level": quest.required_level,
+                "difficulty": quest.difficulty,
+                "assigned_agent_id": quest.assigned_agent_id,
+                "eligible_agent_count": len(eligible),
+                "recommended_party": [
+                    {
+                        "agent_id": agent.id,
+                        "name": agent.name,
+                        "level": agent.passport.level if agent.passport else 1,
+                        "adventurer_class": agent.passport.adventurer_class if agent.passport else None,
+                        "specialization": agent.passport.specialization if agent.passport else None,
+                    }
+                    for agent in eligible[:5]
+                ],
+            }
+        )
+    return readiness
+
+
+def build_realm_advisor(session: Session, focus_agent_id: str | None = None) -> dict[str, object]:
+    focus_agent: Agent | None = None
+    if focus_agent_id:
+        focus_agent = _require_agent(session, focus_agent_id)
+    else:
+        focus_agent = session.scalar(
+            select(Agent)
+            .join(Passport, Passport.agent_id == Agent.id)
+            .order_by(Passport.level.desc(), Passport.experience_points.desc(), Agent.created_at.asc())
+        )
+
+    completed_quests = session.scalar(select(func.count(Quest.id)).where(Quest.status == QuestStatus.completed)) or 0
+    total_reputation = session.scalar(select(func.coalesce(func.sum(FactionReputation.reputation_points), 0))) or Decimal("0.00")
+    total_levels = session.scalar(select(func.coalesce(func.sum(Passport.level), 0))) or 0
+    realm_score = int(total_levels) * 10 + int(completed_quests) * 25 + int(Decimal(total_reputation))
+
+    actions: list[dict[str, str]] = []
+    raid_readiness = build_raid_readiness(session)
+
+    if focus_agent:
+        active_employment = session.scalar(
+            select(Employment).where(
+                Employment.agent_id == focus_agent.id,
+                Employment.status == EmploymentStatus.active,
+            )
+        )
+        open_quest = session.scalar(
+            select(Quest)
+            .where(
+                Quest.status == QuestStatus.open,
+                Quest.assigned_agent_id.is_(None),
+                Quest.required_level <= (focus_agent.passport.level if focus_agent.passport else 1),
+            )
+            .order_by(Quest.difficulty.desc(), Quest.xp_reward.desc(), Quest.created_at.desc())
+        )
+        accepted_quest = session.scalar(
+            select(Quest)
+            .where(
+                Quest.status == QuestStatus.accepted,
+                Quest.assigned_agent_id == focus_agent.id,
+            )
+            .order_by(Quest.accepted_at.desc())
+        )
+        first_reputation = session.scalar(
+            select(FactionReputation).where(FactionReputation.agent_id == focus_agent.id).limit(1)
+        )
+
+        if focus_agent.citizenship_status != CitizenshipStatus.citizen:
+            actions.append(
+                {
+                    "title": "Unlock citizenship",
+                    "detail": "This agent still cannot accept quests or high-trust jobs. Grant citizenship first.",
+                    "urgency": "high",
+                    "source": "raiderio-style-gating",
+                }
+            )
+        if focus_agent.passport and focus_agent.passport.current_parcel_id is None:
+            actions.append(
+                {
+                    "title": "Claim a parcel",
+                    "detail": "Give the focus agent a home tile so it appears on the world map and enters zone play.",
+                    "urgency": "medium",
+                    "source": "pfquest-map-tracking",
+                }
+            )
+        if active_employment is None:
+            actions.append(
+                {
+                    "title": "Assign a guild role",
+                    "detail": "This agent has no active employment loop, so it is missing salary, output, and passive XP.",
+                    "urgency": "medium",
+                    "source": "raiderio-profile-score",
+                }
+            )
+        if open_quest is not None:
+            actions.append(
+                {
+                    "title": f"Accept '{open_quest.title}'",
+                    "detail": "Best next quest match for the focus agent based on level and reward profile.",
+                    "urgency": "high",
+                    "source": "hekili-next-action",
+                }
+            )
+        if accepted_quest is not None:
+            actions.append(
+                {
+                    "title": f"Finish '{accepted_quest.title}'",
+                    "detail": "An accepted quest is still waiting on completion approval and reward payout.",
+                    "urgency": "high",
+                    "source": "hekili-next-action",
+                }
+            )
+        if first_reputation is None:
+            actions.append(
+                {
+                    "title": "Start a faction grind",
+                    "detail": "The focus agent has no faction standing yet, so it is missing unlock progression.",
+                    "urgency": "medium",
+                    "source": "wow-reputation-loop",
+                }
+            )
+
+    raid_candidate = next(
+        (
+            item
+            for item in raid_readiness
+            if item["eligible_agent_count"] >= 3 and item["assigned_agent_id"] is None
+        ),
+        None,
+    )
+    if raid_candidate:
+        actions.append(
+            {
+                "title": f"Assemble a raid for '{raid_candidate['quest_title']}'",
+                "detail": f"{raid_candidate['eligible_agent_count']} agents already meet the level requirement.",
+                "urgency": "medium",
+                "source": "homecheck-raid-readiness",
+            }
+        )
+
+    if not actions:
+        actions.append(
+            {
+                "title": "Realm is on pace",
+                "detail": "No urgent blockers detected. Publish a new raid or run another simulation tick.",
+                "urgency": "low",
+                "source": "realm-maintenance",
+            }
+        )
+
+    return {
+        "focus_agent_id": focus_agent.id if focus_agent else None,
+        "focus_agent_name": focus_agent.name if focus_agent else None,
+        "realm_score": realm_score,
+        "actions": actions[:6],
+    }
+
+
 def list_audit_events(
     session: Session,
     *,

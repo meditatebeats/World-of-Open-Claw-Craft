@@ -341,6 +341,38 @@ class WorldMapRead(BaseModel):
     agents: list[WorldMapAgentRead]
 
 
+class AdvisorActionRead(BaseModel):
+    title: str
+    detail: str
+    urgency: str
+    source: str
+
+
+class RealmAdvisorRead(BaseModel):
+    focus_agent_id: str | None = None
+    focus_agent_name: str | None = None
+    realm_score: int
+    actions: list[AdvisorActionRead]
+
+
+class RaidReadinessMemberRead(BaseModel):
+    agent_id: str
+    name: str
+    level: int
+    adventurer_class: AdventurerClass | None
+    specialization: AgentSpecialization | None
+
+
+class RaidReadinessRead(BaseModel):
+    quest_id: int
+    quest_title: str
+    required_level: int
+    difficulty: QuestDifficulty
+    assigned_agent_id: str | None
+    eligible_agent_count: int
+    recommended_party: list[RaidReadinessMemberRead]
+
+
 class TaxPolicyCreate(BaseModel):
     name: str = Field(min_length=3, max_length=140)
     citizen_rate_percent: Decimal = Field(ge=Decimal("0"), le=Decimal("100"))

@@ -98,6 +98,14 @@ The `landing/` app is a live realm dashboard. It reads:
 
 Point it at a running API and it renders the parcel grid, quest board, factions, and adventurer roster.
 
+## Online WoW Ideas Mixed In
+
+- `pfQuest`: quest tracking modes and map-first quest visibility
+- `Hekili`: next-best-action advisor for sequential recommendations
+- `Raider.IO`: quick profile-style realm scoring and at-a-glance roster context
+- `HomeCheck`: raid readiness summaries for high-difficulty quests
+- `Wowser` / `acore-client`: browser-oriented realm connection mindset
+
 ## Verification
 
 The backend test suite currently covers:
